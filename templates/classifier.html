@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GPR B-Scan Classifier</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0a0e27 0%, #1a1f3a 100%);
+            color: #e0e6ff;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        .header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 40px;
+            padding-bottom: 20px;
+            border-bottom: 2px solid #00d4ff;
+        }
+
+        .title {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .title h1 {
+            font-size: 32px;
+            letter-spacing: 2px;
+            color: #00d4ff;
+            text-transform: uppercase;
+        }
+
+        .icon {
+            width: 40px;
+            height: 40px;
+            border: 2px solid #00d4ff;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+        }
+
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 14px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            background: #00ff88;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+
+        .main {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            margin-bottom: 30px;
+        }
+
+        .panel {
+            border: 2px solid #00d4ff;
+            border-radius: 8px;
+            background: rgba(0, 212, 255, 0.05);
+            padding: 30px;
+            min-height: 500px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .panel-title {
+            font-size: 14px;
+            letter-spacing: 3px;
+            color: #00d4ff;
+            margin-bottom: 20px;
+            text-transform: uppercase;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .panel-title::before {
+            content: "";
+            width: 8px;
+            height: 8px;
+            background: #00d4ff;
+            border-radius: 50%;
+        }
+
+        #imageContainer {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #0a0e27;
+            border-radius: 4px;
+            margin-bottom: 20px;
+            position: relative;
+            overflow: auto;
+        }
+
+        #imageContainer img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+
+        .image-controls {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 100;
+            display: none;
+        }
+
+        .image-controls.active {
+            display: flex;
+        }
+
+        .delete-btn {
+            background: rgba(255, 107, 107, 0.8);
+            border: 1px solid #ff6b6b;
+            color: white;
+            padding: 8px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 18px;
+            transition: all 0.3s ease;
+        }
+
+        .delete-btn:hover {
+            background: #ff6b6b;
+            transform: scale(1.1);
+        }
+
+        .upload-area {
+            text-align: center;
+            padding: 40px 20px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .upload-icon {
+            font-size: 48px;
+            margin-bottom: 15px;
+        }
+
+        .upload-text {
+            color: #888;
+            font-size: 14px;
+            line-height: 1.8;
+        }
+
+        .upload-text strong {
+            color: #00d4ff;
+        }
+
+        #imageContainer:hover .upload-text {
+            color: #00d4ff;
+        }
+
+        .output-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: #666;
+            font-size: 14px;
+        }
+
+        .result {
+            display: none;
+            width: 100%;
+        }
+
+        .result.active {
+            display: block;
+        }
+
+        .class-result {
+            margin-bottom: 25px;
+        }
+
+        .class-result label {
+            display: block;
+            font-size: 12px;
+            color: #00d4ff;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 8px;
+        }
+
+        .class-result .value {
+            font-size: 24px;
+            color: #00ff88;
+            font-weight: bold;
+        }
+
+        .confidence {
+            display: flex;
+            gap: 15px;
+            margin-top: 20px;
+            flex-wrap: wrap;
+        }
+
+        .confidence-item {
+            flex: 1;
+            min-width: 120px;
+            background: rgba(0, 212, 255, 0.1);
+            border: 1px solid #00d4ff;
+            border-radius: 4px;
+            padding: 12px;
+            text-align: center;
+        }
+
+        .confidence-item label {
+            display: block;
+            font-size: 11px;
+            color: #888;
+            margin-bottom: 8px;
+        }
+
+        .confidence-item .value {
+            font-size: 16px;
+            color: #00d4ff;
+            font-weight: bold;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 4px;
+            background: rgba(0, 212, 255, 0.2);
+            border-radius: 2px;
+            overflow: hidden;
+            margin-bottom: 20px;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #00d4ff, #00ff88);
+            transition: width 0.3s ease;
+        }
+
+        .progress-text {
+            font-size: 12px;
+            color: #888;
+            text-align: center;
+        }
+
+        .controls {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 15px;
+            margin-bottom: 30px;
+        }
+
+        .class-btn {
+            padding: 20px 15px;
+            background: transparent;
+            border: 2px solid #00d4ff;
+            color: #e0e6ff;
+            cursor: pointer;
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            border-radius: 4px;
+            transition: all 0.3s ease;
+            font-weight: bold;
+        }
+
+        .class-btn:hover {
+            background: rgba(0, 212, 255, 0.1);
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.3);
+        }
+
+        .class-btn.active {
+            background: #00d4ff;
+            color: #0a0e27;
+        }
+
+        .misc-controls {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 15px;
+            margin-bottom: 30px;
+            display: none;
+        }
+
+        .misc-controls.active {
+            display: grid;
+        }
+
+        .sub-btn {
+            padding: 15px 10px;
+            background: transparent;
+            border: 2px solid #ce9178;
+            color: #e0e6ff;
+            cursor: pointer;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-radius: 4px;
+            transition: all 0.3s ease;
+        }
+
+        .sub-btn:hover {
+            background: rgba(206, 145, 120, 0.1);
+        }
+
+        .sub-btn.active {
+            background: #ce9178;
+            color: #0a0e27;
+        }
+
+        .action-buttons {
+            display: flex;
+            justify-content: space-between;
+            gap: 15px;
+        }
+
+        .btn {
+            flex: 1;
+            padding: 15px 20px;
+            background: transparent;
+            border: 2px solid #00d4ff;
+            color: #00d4ff;
+            cursor: pointer;
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            border-radius: 4px;
+            transition: all 0.3s ease;
+            font-weight: bold;
+        }
+
+        .btn:hover {
+            background: rgba(0, 212, 255, 0.1);
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.3);
+        }
+
+        .btn.primary {
+            background: #00d4ff;
+            color: #0a0e27;
+            flex: 2;
+        }
+
+        .btn.primary:hover {
+            background: #00ffff;
+        }
+
+        .btn.danger {
+            border-color: #ff6b6b;
+            color: #ff6b6b;
+        }
+
+        .btn.danger:hover {
+            background: rgba(255, 107, 107, 0.1);
+        }
+
+        .status-summary {
+            background: rgba(0, 212, 255, 0.05);
+            border: 1px solid #00d4ff;
+            border-radius: 4px;
+            padding: 15px;
+            margin-top: 30px;
+            font-size: 12px;
+            line-height: 1.8;
+        }
+
+        .status-summary .label {
+            color: #888;
+        }
+
+        .status-summary .value {
+            color: #00ff88;
+            font-weight: bold;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.8);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal.active {
+            display: flex;
+        }
+
+        .modal-content {
+            background: #1a1f3a;
+            border: 2px solid #00d4ff;
+            border-radius: 8px;
+            padding: 30px;
+            max-width: 600px;
+            max-height: 80vh;
+            overflow-y: auto;
+            width: 90%;
+        }
+
+        .modal-title {
+            font-size: 20px;
+            color: #00d4ff;
+            margin-bottom: 20px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .guide-item {
+            margin-bottom: 20px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid rgba(0, 212, 255, 0.2);
+        }
+
+        .guide-item:last-child {
+            border-bottom: none;
+        }
+
+        .guide-item h4 {
+            color: #00ff88;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+
+        .guide-item p {
+            color: #aaa;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+
+        .modal-close {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            background: transparent;
+            border: none;
+            color: #00d4ff;
+            font-size: 24px;
+            cursor: pointer;
+        }
+
+        @media (max-width: 1024px) {
+            .main {
+                grid-template-columns: 1fr;
+            }
+
+            .controls {
+                grid-template-columns: repeat(3, 1fr);
+            }
+        }
+
+        @media (max-width: 768px) {
+            .header {
+                flex-direction: column;
+                gap: 15px;
+                text-align: center;
+            }
+
+            .title h1 {
+                font-size: 24px;
+            }
+
+            .controls, .misc-controls {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="title">
+                <div class="icon">📡</div>
+                <h1>GPR B-Scan Classifier</h1>
+            </div>
+            <div class="status">
+                <div class="status-dot"></div>
+                <span>System Online</span>
+            </div>
+        </div>
+
+        <div class="main">
+            <div class="panel">
+                <div class="panel-title">Input - Upload B-Scan Image</div>
+                <div id="imageContainer">
+                    <div class="image-controls" id="imageControls">
+                        <button class="delete-btn" id="deleteBtn" title="Delete image">🗑️</button>
+                    </div>
+                    <div class="upload-area" id="uploadArea">
+                        <div class="upload-icon">📤</div>
+                        <div class="upload-text">
+                            Drag & drop a B-scan image here<br>
+                            or <strong>browse file</strong><br>
+                            <span style="font-size: 11px; color: #666;">JPG, PNG, TIF (up to 50MB)</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-title">Output - Classification Result</div>
+                <div id="outputContent" class="output-content">
+                    <span>Awaiting image upload</span>
+                </div>
+                <div class="progress-bar" id="progressBar">
+                    <div class="progress-fill" id="progressFill"></div>
+                </div>
+                <div class="progress-text" id="progressText"></div>
+            </div>
+        </div>
+
+        <div class="controls" id="classControls"></div>
+        <div class="misc-controls" id="miscControls"></div>
+
+        <div class="action-buttons">
+            <button class="btn" id="guidBtn">📖 Guide</button>
+            <button class="btn" id="backBtn">⬅ Back</button>
+            <button class="btn" id="skipBtn">⏭ Skip</button>
+            <button class="btn primary" id="applyBtn">✓ Apply to Dataset</button>
+        </div>
+
+        <div class="status-summary" id="statusSummary">
+            <div style="margin-bottom: 10px;">
+                <span class="label">Total Images:</span> <span class="value" id="totalCount">0</span>
+            </div>
+            <div style="margin-bottom: 10px;">
+                <span class="label">Classified:</span> <span class="value" id="classifiedCount">0</span>
+            </div>
+            <div id="classCounts" style="margin-top: 10px; font-size: 11px;"></div>
+        </div>
+    </div>
+
+    <div class="modal" id="guideModal">
+        <div class="modal-content">
+            <button class="modal-close" onclick="closeGuide()">×</button>
+            <div class="modal-title">GPR Class Identification Guide</div>
+            <div id="guideContent"></div>
+        </div>
+    </div>
+
+    <script>
+        let classifyId = null;
+        let allClasses = ['metal_rods', 'metal_pipes', 'pvc_pipe', 'chemicals', 'miscellaneous'];
+        let subClasses = ['live_wire', 'non_live_wire', 'void', 'water_body', 'roots'];
+        let selectedMisc = null;
+
+        // Initialize UI
+        function initUI() {
+            // Create main class buttons
+            const classControls = document.getElementById('classControls');
+            allClasses.forEach((cls, i) => {
+                const btn = document.createElement('button');
+                btn.className = 'class-btn';
+                btn.textContent = cls.replace('_', ' ');
+                btn.onclick = () => selectClass(cls);
+                btn.style.gridColumn = i % 5 + 1;
+                classControls.appendChild(btn);
+            });
+
+            // Create sub-class buttons
+            const miscControls = document.getElementById('miscControls');
+            subClasses.forEach(sub => {
+                const btn = document.createElement('button');
+                btn.className = 'sub-btn';
+                btn.textContent = sub.replace('_', ' ');
+                btn.onclick = () => selectSubclass(sub);
+                miscControls.appendChild(btn);
+            });
+
+            updateStatus();
+            loadNextImage();
+        }
+
+        function selectClass(cls) {
+            if (cls === 'miscellaneous') {
+                document.getElementById('miscControls').classList.add('active');
+            } else {
+                classifyImage(cls);
+            }
+        }
+
+        function selectSubclass(sub) {
+            classifyImage(`miscellaneous/${sub}`);
+        }
+
+        function classifyImage(classPath) {
+            if (!classifyId) return;
+
+            fetch('/api/classify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ filename: classifyId, class: classPath })
+            })
+            .then(r => r.json())
+            .then(data => {
+                document.getElementById('miscControls').classList.remove('active');
+                loadNextImage();
+                updateStatus();
+            });
+        }
+
+        function loadNextImage() {
+            fetch('/api/next-image')
+                .then(r => r.json())
+                .then(data => {
+                    if (data.image) {
+                        classifyId = data.filename;
+                        const img = new Image();
+                        img.src = data.image;
+                        const container = document.getElementById('imageContainer');
+                        container.innerHTML = '<div class="image-controls" id="imageControls"><button class="delete-btn" id="deleteBtn" title="Delete image">🗑️</button></div>';
+                        container.appendChild(img);
+                        document.getElementById('imageControls').classList.add('active');
+                        document.getElementById('deleteBtn').addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            deleteImage();
+                        });
+                        updateProgress(data.current, data.total);
+                    } else {
+                        document.getElementById('imageContainer').innerHTML = '<div class="upload-area" style="color: #00ff88;">✓ All images classified!</div>';
+                        document.getElementById('imageControls').classList.remove('active');
+                    }
+                });
+        }
+
+        function updateProgress(current, total) {
+            const pct = Math.round((current / total) * 100);
+            document.getElementById('progressFill').style.width = pct + '%';
+            document.getElementById('progressText').textContent = `${current} of ${total} images classified`;
+        }
+
+        function updateStatus() {
+            fetch('/api/status')
+                .then(r => r.json())
+                .then(data => {
+                    document.getElementById('totalCount').textContent = data.total;
+                    document.getElementById('classifiedCount').textContent = data.classified;
+                    
+                    let counts = '';
+                    for (const [cls, count] of Object.entries(data.by_class)) {
+                        counts += `<div>${cls}: <span class="value">${count}</span></div>`;
+                    }
+                    document.getElementById('classCounts').innerHTML = counts;
+                });
+        }
+
+        document.getElementById('guidBtn').onclick = () => {
+            fetch('/api/guide')
+                .then(r => r.json())
+                .then(data => {
+                    let html = '';
+                    for (const [cls, desc] of Object.entries(data.classes)) {
+                        html += `<div class="guide-item"><h4>${cls}</h4><p>${desc}</p></div>`;
+                    }
+                    document.getElementById('guideContent').innerHTML = html;
+                    document.getElementById('guideModal').classList.add('active');
+                });
+        };
+
+        document.getElementById('applyBtn').onclick = () => {
+            if (confirm('Apply all classifications to dataset?')) {
+                fetch('/api/apply-to-dataset', { method: 'POST' })
+                    .then(r => r.json())
+                    .then(data => {
+                        if (data.success) {
+                            alert(`Applied to dataset:\n  Moved: ${data.moved}\n  Skipped: ${data.skipped}`);
+                            loadNextImage();
+                            updateStatus();
+                        }
+                    });
+            }
+        };
+
+        document.getElementById('backBtn').onclick = () => {
+            document.getElementById('miscControls').classList.remove('active');
+        };
+
+        document.getElementById('skipBtn').onclick = () => {
+            if (classifyId) {
+                fetch('/api/skip', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ filename: classifyId })
+                }).then(() => loadNextImage());
+            }
+        };
+
+        document.getElementById('imageContainer').addEventListener('dragover', e => {
+            e.preventDefault();
+            e.target.style.background = 'rgba(0, 212, 255, 0.1)';
+        });
+
+        document.getElementById('imageContainer').addEventListener('dragleave', e => {
+            e.target.style.background = '';
+        });
+
+        document.getElementById('imageContainer').addEventListener('drop', e => {
+            e.preventDefault();
+            e.target.style.background = '';
+            const files = e.dataTransfer.files;
+            if (files.length > 0) uploadImage(files[0]);
+        });
+
+        // Click to upload, unless delete button is clicked
+        document.getElementById('uploadArea').addEventListener('click', () => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'image/*';
+            input.onchange = e => uploadImage(e.target.files[0]);
+            input.click();
+        });
+
+        // Delete button
+        document.getElementById('deleteBtn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            deleteImage();
+        });
+
+        function uploadImage(file) {
+            const formData = new FormData();
+            formData.append('file', file);
+            
+            fetch('/upload/', { method: 'POST', body: formData })
+                .then(() => loadNextImage());
+        }
+
+        function deleteImage() {
+            const container = document.getElementById('imageContainer');
+            container.innerHTML = '<div class="upload-area" id="uploadArea"><div class="upload-icon">📤</div><div class="upload-text">Drag & drop a B-scan image here<br>or <strong>browse file</strong><br><span style="font-size: 11px; color: #666;">JPG, PNG, TIF (up to 50MB)</span></div></div>';
+            document.getElementById('imageControls').classList.remove('active');
+            document.getElementById('uploadArea').addEventListener('click', () => {
+                const input = document.createElement('input');
+                input.type = 'file';
+                input.accept = 'image/*';
+                input.onchange = e => uploadImage(e.target.files[0]);
+                input.click();
+            });
+            classifyId = null;
+        }
+
+        function closeGuide() {
+            document.getElementById('guideModal').classList.remove('active');
+        }
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', e => {
+            const key = e.key.toLowerCase();
+            if (key === 'g') openGuideModal();
+            if (key === 'b') document.getElementById('backBtn').click();
+            if (key === 's') document.getElementById('skipBtn').click();
+            if (key === 'a') document.getElementById('applyBtn').click();
+            if (['1','2','3','4','5'].includes(key)) {
+                const idx = parseInt(key) - 1;
+                if (document.getElementById('miscControls').classList.contains('active')) {
+                    selectSubclass(subClasses[idx]);
+                } else {
+                    selectClass(allClasses[idx]);
+                }
+            }
+        });
+
+        // Close modal on escape
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape') closeGuide();
+        });
+
+        initUI();
+    </script>
+</body>
+</html>

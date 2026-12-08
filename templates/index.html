@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GPR B-Scan Classifier</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Syne:wght@400;700;800&display=swap" rel="stylesheet" />
+  <style>
+    /* ── Design system ── */
+    :root {
+      --bg:        #080c10;
+      --panel:     #0d1520;
+      --border:    #1a2d45;
+      --accent:    #00d4ff;
+      --accent2:   #ff6b35;
+      --text:      #c8dde8;
+      --text-dim:  #4a6b7c;
+      --success:   #00ff9d;
+      --mono:      'Share Tech Mono', monospace;
+      --sans:      'Syne', sans-serif;
+      --radius:    6px;
+      --glow:      0 0 20px rgba(0,212,255,.25);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* noise texture overlay */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none; z-index: 0;
+    }
+
+    /* scan-line effect */
+    body::after {
+      content: '';
+      position: fixed; inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,212,255,.015) 2px,
+        rgba(0,212,255,.015) 4px
+      );
+      pointer-events: none; z-index: 0;
+    }
+
+    /* ── Layout ── */
+    .wrapper {
+      position: relative; z-index: 1;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem 4rem;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 1.5rem;
+      padding: 2rem 0 2.5rem;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 2.5rem;
+    }
+    .logo-mark {
+      width: 52px; height: 52px;
+      border: 2px solid var(--accent);
+      border-radius: var(--radius);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      box-shadow: var(--glow);
+      position: relative;
+      overflow: hidden;
+    }
+    .logo-mark svg { width: 30px; height: 30px; }
+    .logo-pulse {
+      position: absolute; inset: 0;
+      background: radial-gradient(circle at 50% 120%, rgba(0,212,255,.3), transparent 60%);
+      animation: pulse 2.4s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%,100% { opacity: 0.4; }
+      50% { opacity: 1; }
+    }
+    .header-text h1 {
+      font-size: 1.4rem;
+      font-weight: 800;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      color: #fff;
+    }
+    .header-text p {
+      font-family: var(--mono);
+      font-size: .72rem;
+      color: var(--text-dim);
+      letter-spacing: .04em;
+      margin-top: .2rem;
+    }
+    .status-badge {
+      margin-left: auto;
+      font-family: var(--mono);
+      font-size: .65rem;
+      letter-spacing: .08em;
+      color: var(--success);
+      border: 1px solid var(--success);
+      border-radius: 2px;
+      padding: .3rem .7rem;
+      text-transform: uppercase;
+      box-shadow: 0 0 12px rgba(0,255,157,.15);
+    }
+
+    /* ── Main grid ── */
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+    }
+    @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
+
+    /* ── Panel ── */
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      gap: .6rem;
+      padding: .75rem 1.25rem;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: .7rem;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+    .panel-header .dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 6px var(--accent);
+    }
+    .panel-body { padding: 1.5rem; }
+
+    /* ── Drop zone ── */
+    #drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      aspect-ratio: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+      cursor: pointer;
+      transition: border-color .2s, background .2s;
+      position: relative;
+      overflow: hidden;
+      background: rgba(0,212,255,.02);
+    }
+    #drop-zone:hover, #drop-zone.drag-over {
+      border-color: var(--accent);
+      background: rgba(0,212,255,.05);
+    }
+    #drop-zone svg { opacity: .35; transition: opacity .2s; }
+    #drop-zone:hover svg, #drop-zone.drag-over svg { opacity: .7; }
+    .drop-label {
+      font-family: var(--mono);
+      font-size: .75rem;
+      color: var(--text-dim);
+      text-align: center;
+      line-height: 1.6;
+    }
+    .drop-label span {
+      color: var(--accent);
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    #file-input { display: none; }
+
+    /* Preview image */
+    #preview-img {
+      display: none;
+      width: 100%; height: 100%;
+      object-fit: cover;
+      position: absolute; inset: 0;
+    }
+
+    /* ── Classify button ── */
+    #classify-btn {
+      margin-top: 1rem;
+      width: 100%;
+      padding: .85rem 1rem;
+      background: transparent;
+      border: 1px solid var(--accent);
+      border-radius: var(--radius);
+      color: var(--accent);
+      font-family: var(--mono);
+      font-size: .8rem;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+      transition: background .2s, color .2s, box-shadow .2s;
+    }
+    #classify-btn:hover:not(:disabled) {
+      background: var(--accent);
+      color: var(--bg);
+      box-shadow: var(--glow);
+    }
+    #classify-btn:disabled {
+      opacity: .4; cursor: not-allowed;
+    }
+    #classify-btn .btn-shimmer {
+      position: absolute; inset: 0;
+      background: linear-gradient(105deg, transparent 40%, rgba(255,255,255,.15) 50%, transparent 60%);
+      transform: translateX(-100%);
+    }
+    #classify-btn:hover:not(:disabled) .btn-shimmer {
+      animation: shimmer .6s ease forwards;
+    }
+    @keyframes shimmer {
+      to { transform: translateX(100%); }
+    }
+
+    /* ── Result panel ── */
+    .result-placeholder {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: .75rem;
+      color: var(--text-dim);
+      font-family: var(--mono);
+      font-size: .72rem;
+      letter-spacing: .08em;
+    }
+    .result-placeholder svg { opacity: .25; }
+
+    /* Loading state */
+    #loading {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1.25rem;
+      height: 100%;
+    }
+    .radar-ring {
+      width: 80px; height: 80px;
+      position: relative;
+    }
+    .radar-ring::before, .radar-ring::after {
+      content: '';
+      position: absolute; inset: 0;
+      border-radius: 50%;
+      border: 2px solid var(--accent);
+    }
+    .radar-ring::before { animation: radar-expand 1.5s ease-out infinite; }
+    .radar-ring::after  { animation: radar-expand 1.5s ease-out infinite .5s; }
+    @keyframes radar-expand {
+      0%   { transform: scale(.3); opacity: 1; }
+      100% { transform: scale(1.5); opacity: 0; }
+    }
+    .loading-text {
+      font-family: var(--mono);
+      font-size: .72rem;
+      letter-spacing: .12em;
+      color: var(--accent);
+      text-transform: uppercase;
+    }
+
+    /* Result content */
+    #result-content { display: none; }
+
+    .class-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: .5rem;
+      background: rgba(0,212,255,.08);
+      border: 1px solid rgba(0,212,255,.3);
+      border-radius: 3px;
+      padding: .4rem .9rem;
+      font-family: var(--mono);
+      font-size: .8rem;
+      letter-spacing: .08em;
+      color: var(--accent);
+      text-transform: uppercase;
+      margin-bottom: .6rem;
+    }
+    .sub-tag {
+      background: rgba(255,107,53,.08);
+      border-color: rgba(255,107,53,.35);
+      color: var(--accent2);
+    }
+    .conf-label {
+      font-family: var(--mono);
+      font-size: .65rem;
+      color: var(--text-dim);
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      margin-bottom: .3rem;
+    }
+
+    /* Confidence bar */
+    .conf-bar-wrap {
+      background: rgba(255,255,255,.05);
+      border-radius: 2px;
+      height: 6px;
+      overflow: hidden;
+      margin-bottom: 1.25rem;
+    }
+    .conf-bar {
+      height: 100%;
+      border-radius: 2px;
+      background: linear-gradient(90deg, var(--accent), #6ef0ff);
+      transition: width .8s cubic-bezier(.22,.61,.36,1);
+      width: 0%;
+    }
+    .conf-bar.sub { background: linear-gradient(90deg, var(--accent2), #ffb08a); }
+
+    /* All-probs breakdown */
+    .breakdown-title {
+      font-family: var(--mono);
+      font-size: .62rem;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin: 1.25rem 0 .6rem;
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+    }
+    .breakdown-title::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    .prob-row {
+      display: flex;
+      align-items: center;
+      gap: .75rem;
+      margin-bottom: .45rem;
+      font-family: var(--mono);
+      font-size: .67rem;
+    }
+    .prob-row .label { width: 120px; color: var(--text-dim); flex-shrink: 0; }
+    .prob-mini-wrap { flex: 1; background: rgba(255,255,255,.04); height: 4px; border-radius: 2px; overflow: hidden; }
+    .prob-mini { height: 100%; background: var(--accent); border-radius: 2px; transition: width .7s cubic-bezier(.22,.61,.36,1); width: 0; }
+    .prob-mini.sub { background: var(--accent2); }
+    .prob-row .val { width: 40px; text-align: right; color: var(--text); }
+
+    .save-note {
+      margin-top: 1.5rem;
+      padding: .75rem 1rem;
+      background: rgba(0,255,157,.04);
+      border: 1px solid rgba(0,255,157,.15);
+      border-radius: var(--radius);
+      font-family: var(--mono);
+      font-size: .65rem;
+      letter-spacing: .04em;
+      color: var(--success);
+      line-height: 1.6;
+    }
+    .save-note strong { opacity: .7; }
+
+    .warn-note {
+      margin-top: 1rem;
+      padding: .75rem 1rem;
+      background: rgba(255,107,53,.08);
+      border: 1px solid rgba(255,107,53,.28);
+      border-radius: var(--radius);
+      font-family: var(--mono);
+      font-size: .65rem;
+      letter-spacing: .04em;
+      color: #ffc6ad;
+      line-height: 1.6;
+    }
+
+    .warn-note strong { color: var(--accent2); }
+
+    /* Error state */
+    #error-box {
+      display: none;
+      padding: 1rem;
+      background: rgba(255,50,50,.06);
+      border: 1px solid rgba(255,50,50,.25);
+      border-radius: var(--radius);
+      font-family: var(--mono);
+      font-size: .72rem;
+      color: #ff6b6b;
+      line-height: 1.6;
+    }
+
+    /* ── Info strip ── */
+    .info-strip {
+      margin-top: 1.5rem;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: .75rem;
+    }
+    @media (max-width: 700px) { .info-strip { grid-template-columns: repeat(2,1fr); } }
+    .info-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: .85rem 1rem;
+    }
+    .info-card .ic-label {
+      font-family: var(--mono);
+      font-size: .6rem;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: .3rem;
+    }
+    .info-card .ic-val {
+      font-size: .85rem;
+      font-weight: 700;
+      color: #fff;
+    }
+    .info-card.misc .ic-val { color: var(--accent2); }
+    .ic-subs {
+      font-family: var(--mono);
+      font-size: .58rem;
+      color: var(--text-dim);
+      margin-top: .2rem;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+<div class="wrapper">
+
+  <!-- Header -->
+  <header>
+    <div class="logo-mark">
+      <div class="logo-pulse"></div>
+      <svg viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M2 15 Q7 5 15 5 Q23 5 28 15" stroke="#00d4ff" stroke-width="2" stroke-linecap="round"/>
+        <path d="M4 18 Q9 10 15 10 Q21 10 26 18" stroke="#00d4ff" stroke-width="1.5" stroke-linecap="round" opacity=".6"/>
+        <path d="M6 21 Q11 15 15 15 Q19 15 24 21" stroke="#00d4ff" stroke-width="1" stroke-linecap="round" opacity=".35"/>
+        <circle cx="15" cy="22" r="2.5" fill="#00d4ff"/>
+      </svg>
+    </div>
+    <div class="header-text">
+      <h1>GPR B-Scan Classifier</h1>
+      <p>Ground Penetrating Radar · Deep Learning Analysis · PyTorch</p>
+    </div>
+    <div class="status-badge">System Online</div>
+  </header>
+
+  <!-- Main grid -->
+  <div class="grid">
+
+    <!-- Upload panel -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="dot"></div>
+        Input — Upload B-Scan Image
+      </div>
+      <div class="panel-body">
+        <div id="drop-zone" tabindex="0" role="button" aria-label="Upload GPR image">
+          <svg id="upload-icon" width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="8" y="12" width="32" height="26" rx="2" stroke="#00d4ff" stroke-width="2"/>
+            <path d="M24 30 V20 M24 20 L19 25 M24 20 L29 25" stroke="#00d4ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M16 10 H32" stroke="#00d4ff" stroke-width="2" stroke-linecap="round" opacity=".4"/>
+          </svg>
+          <div class="drop-label">
+            Drag &amp; drop a B-scan image here<br/>
+            or <span id="browse-link">browse file</span><br/>
+            <small style="opacity:.5">JPG · PNG · BMP · TIFF</small>
+          </div>
+          <img id="preview-img" alt="Preview" />
+          <input type="file" id="file-input" accept=".jpg,.jpeg,.png,.bmp,.tif,.tiff" />
+        </div>
+
+        <button id="classify-btn" disabled>
+          <div class="btn-shimmer"></div>
+          ⟳ &nbsp; Run Classification
+        </button>
+      </div>
+    </div>
+
+    <!-- Result panel -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="dot" style="background:var(--accent2); box-shadow:0 0 6px var(--accent2)"></div>
+        Output — Classification Result
+      </div>
+      <div class="panel-body" style="min-height:320px;">
+
+        <!-- Placeholder -->
+        <div id="placeholder" class="result-placeholder" style="height:320px">
+          <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
+            <circle cx="26" cy="26" r="24" stroke="#4a6b7c" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <path d="M18 26 H34 M26 18 V34" stroke="#4a6b7c" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          Awaiting image upload
+        </div>
+
+        <!-- Loading -->
+        <div id="loading">
+          <div class="radar-ring"></div>
+          <div class="loading-text">Analysing scan…</div>
+        </div>
+
+        <!-- Result -->
+        <div id="result-content"></div>
+
+        <!-- Error -->
+        <div id="error-box"></div>
+
+      </div>
+    </div>
+  </div><!-- /grid -->
+
+  <!-- Class info strip -->
+  <div class="info-strip">
+    <div class="info-card">
+      <div class="ic-label">Class 1</div>
+      <div class="ic-val">Metal Rods</div>
+    </div>
+    <div class="info-card">
+      <div class="ic-label">Class 2</div>
+      <div class="ic-val">Metal Pipes</div>
+    </div>
+    <div class="info-card">
+      <div class="ic-label">Class 3</div>
+      <div class="ic-val">PVC Pipe</div>
+    </div>
+    <div class="info-card">
+      <div class="ic-label">Class 4</div>
+      <div class="ic-val">Chemicals</div>
+    </div>
+    <div class="info-card misc">
+      <div class="ic-label">Class 5</div>
+      <div class="ic-val">Miscellaneous</div>
+      <div class="ic-subs">live wire · non-live wire<br/>void · water body · roots</div>
+    </div>
+  </div>
+
+</div><!-- /wrapper -->
+
+<script>
+(() => {
+  const dropZone    = document.getElementById('drop-zone');
+  const fileInput   = document.getElementById('file-input');
+  const browseLink  = document.getElementById('browse-link');
+  const previewImg  = document.getElementById('preview-img');
+  const uploadIcon  = document.getElementById('upload-icon');
+  const classifyBtn = document.getElementById('classify-btn');
+  const placeholder = document.getElementById('placeholder');
+  const loading     = document.getElementById('loading');
+  const resultBox   = document.getElementById('result-content');
+  const errorBox    = document.getElementById('error-box');
+
+  let selectedFile = null;
+
+  // ── File selection helpers ──────────────────────────────────────────────
+
+  function handleFile(file) {
+    if (!file) return;
+    const allowed = ['image/jpeg','image/png','image/bmp','image/tiff'];
+    if (!allowed.includes(file.type) && !file.name.match(/\.(jpg|jpeg|png|bmp|tif|tiff)$/i)) {
+      showError('Unsupported file type. Please upload JPG, PNG, BMP, or TIFF.');
+      return;
+    }
+    selectedFile = file;
+    const reader = new FileReader();
+    reader.onload = e => {
+      previewImg.src = e.target.result;
+      previewImg.style.display = 'block';
+      uploadIcon.style.display = 'none';
+      dropZone.querySelector('.drop-label').style.display = 'none';
+    };
+    reader.readAsDataURL(file);
+    classifyBtn.disabled = false;
+    resetResult();
+  }
+
+  browseLink.addEventListener('click', e => { e.stopPropagation(); fileInput.click(); });
+  dropZone.addEventListener('click', () => { if (!selectedFile) fileInput.click(); });
+  fileInput.addEventListener('change', () => handleFile(fileInput.files[0]));
+
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', ()=> dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    handleFile(e.dataTransfer.files[0]);
+  });
+
+  // ── Reset helpers ───────────────────────────────────────────────────────
+
+  function resetResult() {
+    loading.style.display     = 'none';
+    resultBox.style.display   = 'none';
+    resultBox.innerHTML       = '';
+    errorBox.style.display    = 'none';
+    errorBox.textContent      = '';
+    placeholder.style.display = 'flex';
+  }
+
+  function showError(msg) {
+    placeholder.style.display = 'none';
+    loading.style.display     = 'none';
+    resultBox.style.display   = 'none';
+    errorBox.textContent      = '⚠ ' + msg;
+    errorBox.style.display    = 'block';
+  }
+
+  // ── Classification ──────────────────────────────────────────────────────
+
+  classifyBtn.addEventListener('click', async () => {
+    if (!selectedFile) return;
+
+    // Show loading
+    placeholder.style.display = 'none';
+    resultBox.style.display   = 'none';
+    resultBox.innerHTML       = '';
+    errorBox.style.display    = 'none';
+    loading.style.display     = 'flex';
+    classifyBtn.disabled      = true;
+
+    const fd = new FormData();
+    fd.append('file', selectedFile);
+
+    try {
+      const res  = await fetch('/classify', { method: 'POST', body: fd });
+      const data = await res.json();
+
+      loading.style.display = 'none';
+
+      if (!res.ok || data.error) {
+        showError(data.error || 'Server error.');
+        return;
+      }
+
+      renderResult(data);
+    } catch (err) {
+      loading.style.display = 'none';
+      showError('Network error: ' + err.message);
+    } finally {
+      classifyBtn.disabled = false;
+    }
+  });
+
+  // ── Render result ───────────────────────────────────────────────────────
+
+  function probBar(label, pct, isSub) {
+    const cls = isSub ? 'sub' : '';
+    return `
+      <div class="prob-row">
+        <span class="label">${label}</span>
+        <div class="prob-mini-wrap">
+          <div class="prob-mini ${cls}" data-pct="${pct}"></div>
+        </div>
+        <span class="val">${pct.toFixed(1)}%</span>
+      </div>`;
+  }
+
+  function renderResult(d) {
+    const mainLabel = (d.main_class_display || d.main_class).replace(/_/g,' ');
+
+    let html = `
+      <div class="conf-label">Main classification</div>
+      <div class="class-tag">⬡ ${mainLabel}</div>
+      <div class="conf-label">Confidence</div>
+      <div class="conf-bar-wrap">
+        <div class="conf-bar" data-pct="${d.main_conf}"></div>
+      </div>`;
+
+    if (d.uncertain) {
+      html += `
+        <div class="warn-note">
+          <strong>Low-confidence prediction.</strong><br/>
+          This scan should be reviewed by an operator before final labeling.
+          Threshold: ${d.confidence_threshold.toFixed(1)}% | Margin: ${d.confidence_margin.toFixed(1)}%
+        </div>`;
+    }
+
+    // Main probabilities breakdown
+    html += `<div class="breakdown-title">All class probabilities</div>`;
+    for (const [k, v] of Object.entries(d.all_main_probs)) {
+      html += probBar(k.replace(/_/g,' '), v, false);
+    }
+
+    // Save note
+    const destPath = `dataset/${d.main_class}/`;
+    const saveMessage = d.uncertain
+      ? 'Not auto-saved to dataset due to uncertainty.'
+      : `Saved → ${destPath}`;
+    html += `
+      <div class="save-note">
+        <strong>Storage:</strong> ${saveMessage}
+      </div>`;
+
+    resultBox.innerHTML       = html;
+    resultBox.style.display   = 'block';
+    placeholder.style.display = 'none';
+
+    // Animate bars after a tiny delay
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        resultBox.querySelectorAll('.conf-bar[data-pct]').forEach(el => {
+          el.style.width = el.dataset.pct + '%';
+        });
+        resultBox.querySelectorAll('.prob-mini[data-pct]').forEach(el => {
+          el.style.width = el.dataset.pct + '%';
+        });
+      }, 60);
+    });
+  }
+
+})();
+</script>
+</body>
+</html>

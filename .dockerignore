@@ -1,0 +1,11 @@
+.venv
+.dist
+raw_images
+raw_images_unique
+runs
+staging
+staging_auto_yolo
+yolo_dataset
+uploads
+__pycache__
+yolov8n.pt
